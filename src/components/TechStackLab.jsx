@@ -1,353 +1,335 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
-// Factual skill metadata mapped only to Abdul Rehman's actual stack & projects.
-// Zero fabricated proficiency percentages or synthetic ratings.
-const SKILL_META = {
-  React: {
-    group: 'Frontend & Motion',
-    role: 'Component UI & SPA State',
-    detail: 'Building modular, responsive interfaces, modals, interactive filters, and full MERN frontend dashboards.',
-    projects: ['furnexa', 'hotel-management'],
-    tags: ['Components', 'Hooks', 'SPA'],
+// 4-quadrant orbital Stack Map layout matching the reference animated UI.
+// Every skill maps factually to Abdul Rehman's actual portfolio stack & projects.
+const QUADRANT_DEFS = [
+  {
+    id: 'frontend',
+    label: 'Frontend & Motion',
+    shortLabel: 'Frontend',
+    subtitle: 'Interfaces, 3D & UI/UX',
+    sectorClass: 's-fe',
+    labelClass: 'q-fe',
+    color: '#00a7a5',
+    textLight: '#006b69',
+    textDark: '#2dd4bf',
+    tools: ['React', 'Three.js', 'GSAP', 'Locomotive Scroll', 'Figma'],
+    projects: ['furnexa', 'citiguide', 'business-analytics-dashboard'],
   },
-  'Three.js': {
-    group: 'Frontend & Motion',
-    role: '3D Web Experiences',
-    detail: 'Exploring real-time WebGL scenes, spatial product storytelling, and interactive 3D canvases on the web.',
-    projects: ['furnexa'],
-    tags: ['WebGL', '3D', 'Canvas'],
+  {
+    id: 'backend',
+    label: 'Backend & APIs',
+    shortLabel: 'Backend',
+    subtitle: 'Server logic & MVC systems',
+    sectorClass: 's-be',
+    labelClass: 'q-be',
+    color: '#5f9a00',
+    textLight: '#437000',
+    textDark: '#a3e635',
+    tools: ['Node.js', 'Express', 'ASP.NET Core', 'C#', 'PHP', 'Laravel'],
+    projects: ['furnexa', 'mall-management', 'hotel-management'],
   },
-  GSAP: {
-    group: 'Frontend & Motion',
-    role: 'Timeline Animation',
-    detail: 'Choreographing scroll reveals, kinetic typography, and crisp staggered transitions for editorial landing pages.',
+  {
+    id: 'mobile-db',
+    label: 'Mobile & Databases',
+    shortLabel: 'Mobile & DB',
+    subtitle: 'Cross-platform apps & data stores',
+    sectorClass: 's-mb',
+    labelClass: 'q-mb',
+    color: '#e5322d',
+    textLight: '#b81e1a',
+    textDark: '#f87171',
+    tools: ['Flutter', 'Dart', 'MongoDB', 'MySQL', 'SQL Server', 'Firebase'],
+    projects: ['furnexa', 'citiguide', 'mall-management', 'hotel-management'],
+  },
+  {
+    id: 'data',
+    label: 'Data & Analytics',
+    shortLabel: 'Data & AI',
+    subtitle: 'Analysis, scripts & BI dashboards',
+    sectorClass: 's-da',
+    labelClass: 'q-da',
+    color: '#6c7cff',
+    textLight: '#4b59dd',
+    textDark: '#8b97ff',
+    tools: ['Python', 'R', 'Pandas', 'NumPy', 'Tableau'],
     projects: ['business-analytics-dashboard'],
-    tags: ['Timelines', 'ScrollTrigger', 'Motion'],
   },
-  'Locomotive Scroll': {
-    group: 'Frontend & Motion',
-    role: 'Smooth Inertia Scrolling',
-    detail: 'Adding fluid wheel inertia and subtle parallax layers — powering this very portfolio experience.',
-    projects: [],
-    tags: ['Smooth Scroll', 'Parallax', 'UX'],
-  },
-  Figma: {
-    group: 'Frontend & Motion',
-    role: 'UI/UX Wireframing & Design',
-    detail: 'Designing screen flows, visual hierarchy, and educational/promotional graphics (also used at Pi.Edu).',
-    projects: ['citiguide', 'furnexa'],
-    tags: ['Prototyping', 'Layouts', 'Design Systems'],
-  },
-  'Node.js': {
-    group: 'Backend & APIs',
-    role: 'JavaScript Runtime',
-    detail: 'Powering RESTful backend servers, async workflows, and full-stack MERN integrations.',
-    projects: ['furnexa', 'hotel-management'],
-    tags: ['Runtime', 'REST', 'Async'],
-  },
-  Express: {
-    group: 'Backend & APIs',
-    role: 'API & Middleware Layer',
-    detail: 'Structuring clean route controllers, role-based access middleware, and database CRUD endpoints.',
-    projects: ['furnexa', 'hotel-management'],
-    tags: ['Middleware', 'RBAC', 'Routing'],
-  },
-  'ASP.NET Core': {
-    group: 'Backend & APIs',
-    role: 'Enterprise MVC Platform',
-    detail: 'Architected the full-stack Mall Management System covering shop operations and cinema ticket booking.',
-    projects: ['mall-management'],
-    tags: ['MVC', 'Server-Side', 'Auth'],
-  },
-  'C#': {
-    group: 'Backend & APIs',
-    role: 'Typed Backend Logic',
-    detail: 'Implementing controllers, models, and business rules for ASP.NET Core web applications.',
-    projects: ['mall-management'],
-    tags: ['OOP', '.NET', 'Models'],
-  },
-  PHP: {
-    group: 'Backend & APIs',
-    role: 'Server-Side Web Scripting',
-    detail: 'Building dynamic web pages, form processing, and relational database-backed backends.',
-    projects: [],
-    tags: ['Server', 'Web', 'Forms'],
-  },
-  Laravel: {
-    group: 'Backend & APIs',
-    role: 'MVC PHP Framework',
-    detail: 'Organizing full-stack web apps with Eloquent models, Blade views, routing, and clean migrations.',
-    projects: [],
-    tags: ['MVC', 'Eloquent', 'Migrations'],
-  },
-  Python: {
-    group: 'Backend & APIs',
-    role: 'Data & Scripting',
-    detail: 'Cleaning datasets, running exploratory analysis, and prototyping automation or AI-assisted workflows.',
-    projects: ['business-analytics-dashboard'],
-    tags: ['Analysis', 'Scripting', 'AI Prep'],
-  },
-  Flutter: {
-    group: 'Mobile & Cross-Platform',
-    role: 'Cross-Platform Mobile Apps',
-    detail: 'Leading and shipping mobile experiences for CitiGuide (2× Project of the Month) and Furnexa AR companion flows.',
-    projects: ['citiguide', 'furnexa'],
-    tags: ['iOS & Android', 'Widgets', 'UI'],
-  },
-  Dart: {
-    group: 'Mobile & Cross-Platform',
-    role: 'Flutter App Logic',
-    detail: 'Writing typed, structured mobile state management, navigation flows, and service integrations.',
-    projects: ['citiguide', 'furnexa'],
-    tags: ['Typed', 'Async', 'State'],
-  },
-  MongoDB: {
-    group: 'Databases & Cloud',
-    role: 'NoSQL Document Store',
-    detail: 'Modeling flexible schemas for bookings, users, roles, and product records in MERN stack apps.',
-    projects: ['furnexa', 'hotel-management'],
-    tags: ['Documents', 'Collections', 'MERN'],
-  },
-  MySQL: {
-    group: 'Databases & Cloud',
-    role: 'Relational SQL Database',
-    detail: 'Designing normalized relational tables, joins, and queries for PHP/Laravel and web projects.',
-    projects: [],
-    tags: ['SQL', 'Joins', 'Schemas'],
-  },
-  'SQL Server': {
-    group: 'Databases & Cloud',
-    role: 'Enterprise Relational DB',
-    detail: 'Backing the ASP.NET Core Mall Management System with structured shop, showtime, and cinema seat tables.',
-    projects: ['mall-management'],
-    tags: ['MSSQL', 'MVC', 'Transactions'],
-  },
-  Firebase: {
-    group: 'Databases & Cloud',
-    role: 'Backend-as-a-Service',
-    detail: 'Supporting real-time data, authentication, and fast mobile prototyping for Flutter apps like CitiGuide.',
-    projects: ['citiguide'],
-    tags: ['Auth', 'Cloud', 'Realtime'],
-  },
-  R: {
-    group: 'Data & Analytics',
-    role: 'Statistical Exploration',
-    detail: 'Analyzing structured datasets, distributions, and comparative trends for academic data science work.',
-    projects: ['business-analytics-dashboard'],
-    tags: ['Statistics', 'Plots', 'EDA'],
-  },
-  Pandas: {
-    group: 'Data & Analytics',
-    role: 'Data Wrangling',
-    detail: 'Cleaning, grouping, aggregating, and reshaping tabular business datasets in Python.',
-    projects: ['business-analytics-dashboard'],
-    tags: ['DataFrames', 'ETL', 'Cleaning'],
-  },
-  NumPy: {
-    group: 'Data & Analytics',
-    role: 'Numerical Computing',
-    detail: 'Handling fast vectorized array math and summary calculations behind analytics scripts.',
-    projects: ['business-analytics-dashboard'],
-    tags: ['Arrays', 'Math', 'Metrics'],
-  },
-  Tableau: {
-    group: 'Data & Analytics',
-    role: 'BI Dashboards & Storytelling',
-    detail: 'Turning analyzed datasets into executive KPI layouts, bar comparisons, and interactive trend views.',
-    projects: ['business-analytics-dashboard'],
-    tags: ['Dashboards', 'KPIs', 'Visuals'],
-  },
+]
+
+// Collision-free polar-to-Cartesian coordinates in map units (1em = 1cqw, -49..49)
+const NODE_POSITIONS = {
+  // Top-Right: Frontend & Motion
+  'Locomotive Scroll': { x: 18, y: -39.5 },
+  Figma: { x: 12.5, y: -29.5 },
+  'Three.js': { x: 35, y: -29.5 },
+  GSAP: { x: 16.5, y: -19 },
+  React: { x: 33, y: -12.5 },
+  // Bottom-Right: Backend & APIs
+  'C#': { x: 24, y: 8 },
+  PHP: { x: 39, y: 13 },
+  'Node.js': { x: 23.5, y: 19 },
+  Express: { x: 12.5, y: 30 },
+  'ASP.NET Core': { x: 33, y: 30 },
+  Laravel: { x: 20, y: 40.5 },
+  // Bottom-Left: Mobile & Databases
+  Dart: { x: -24, y: 8 },
+  MySQL: { x: -39, y: 13 },
+  Flutter: { x: -23.5, y: 19 },
+  MongoDB: { x: -12.5, y: 30 },
+  'SQL Server': { x: -33, y: 30 },
+  Firebase: { x: -20, y: 40.5 },
+  // Top-Left: Data & Analytics
+  Python: { x: -18, y: -40 },
+  Pandas: { x: -33.5, y: -30 },
+  NumPy: { x: -14, y: -23.5 },
+  Tableau: { x: -34.5, y: -17.5 },
+  R: { x: -24, y: -8 },
 }
 
-export function TechStackLab({ skillGroups, projects, onOpenProject }) {
-  const [selectedGroup, setSelectedGroup] = useState('All')
-  const [activeSkill, setActiveSkill] = useState('React')
-  const [pulseCount, setPulseCount] = useState(0)
+export function TechStackLab({ skillGroups, projects = [], onOpenProject }) {
+  const [activeId, setActiveId] = useState(QUADRANT_DEFS[0].id)
+  const [isPaused, setIsPaused] = useState(false)
+  const [isVisible, setIsVisible] = useState(false)
+  const rootRef = useRef(null)
 
-  const allSkills = useMemo(
+  // Build quadrant list synced against portfolioConfig.skills so edits stay truthful
+  const quadrants = useMemo(() => {
+    const configSet = new Set(skillGroups.flatMap((g) => g.items))
+    return QUADRANT_DEFS.map((q) => {
+      const validTools = q.tools.filter((t) => configSet.has(t))
+      return {
+        ...q,
+        tools: validTools.length > 0 ? validTools : q.tools,
+      }
+    })
+  }, [skillGroups])
+
+  const allNodes = useMemo(
     () =>
-      skillGroups.flatMap((g) =>
-        g.items.map((name) => ({
+      quadrants.flatMap((q) =>
+        q.tools.map((name) => ({
           name,
-          group: g.group,
-          ...(SKILL_META[name] || {
-            role: g.group,
-            detail: 'Used across coursework, prototypes, and personal builds.',
-            projects: [],
-            tags: [g.group],
-          }),
+          groupId: q.id,
+          color: q.color,
+          coords: NODE_POSITIONS[name] || { x: 0, y: 0 },
         }))
       ),
-    [skillGroups]
+    [quadrants]
   )
 
-  const visibleSkills = useMemo(() => {
-    if (selectedGroup === 'All') return allSkills
-    return allSkills.filter((s) => s.group === selectedGroup)
-  }, [allSkills, selectedGroup])
-
-  const currentSkill =
-    visibleSkills.find((s) => s.name === activeSkill) ||
-    allSkills.find((s) => s.name === activeSkill) ||
-    visibleSkills[0] ||
-    allSkills[0]
+  const activeQuadrant = useMemo(
+    () => quadrants.find((q) => q.id === activeId) || quadrants[0],
+    [quadrants, activeId]
+  )
 
   const linkedProjects = useMemo(
-    () => projects.filter((p) => currentSkill?.projects?.includes(p.id)),
-    [projects, currentSkill]
+    () => projects.filter((p) => activeQuadrant?.projects?.includes(p.id)),
+    [projects, activeQuadrant]
   )
 
-  const pickSkill = (name) => {
-    setActiveSkill(name)
-    setPulseCount((c) => c + 1)
-  }
+  // Observe visibility so auto-cycle runs smoothly while the section is on screen
+  useEffect(() => {
+    const el = rootRef.current
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setIsVisible(true)
+      return
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => setIsVisible(entry.isIntersecting),
+      { threshold: 0.15 }
+    )
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
 
-  const cycle = (dir) => {
-    const list = visibleSkills.length ? visibleSkills : allSkills
-    const idx = Math.max(0, list.findIndex((s) => s.name === currentSkill.name))
-    const next = list[(idx + dir + list.length) % list.length]
-    pickSkill(next.name)
-  }
+  // Auto-cycle active quadrant (pauses on hover/focus or reduced motion)
+  useEffect(() => {
+    if (isPaused || !isVisible) return
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    if (prefersReduced) return
 
-  const shuffle = () => {
-    const pool = visibleSkills.filter((s) => s.name !== currentSkill.name)
-    if (!pool.length) return
-    const next = pool[Math.floor(Math.random() * pool.length)]
-    pickSkill(next.name)
+    const ids = quadrants.map((q) => q.id)
+    const timer = window.setInterval(() => {
+      setActiveId((prev) => {
+        const idx = ids.indexOf(prev)
+        return ids[(idx + 1) % ids.length]
+      })
+    }, 3400)
+
+    return () => window.clearInterval(timer)
+  }, [isPaused, isVisible, quadrants])
+
+  const activateGroup = (id) => {
+    setActiveId(id)
   }
 
   return (
-    <div className="stack-lab">
-      {/* Group Filter Pills */}
-      <div className="stack-lab-filters" role="tablist" aria-label="Filter technologies by discipline">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={selectedGroup === 'All'}
-          className={`cat-pill ${selectedGroup === 'All' ? 'is-active' : ''}`}
-          onClick={() => setSelectedGroup('All')}
-          data-cursor="ALL"
+    <div
+      ref={rootRef}
+      className="stack-lab"
+      onMouseEnter={() => setIsPaused(true)}
+      onMouseLeave={() => setIsPaused(false)}
+      onFocusCapture={() => setIsPaused(true)}
+      onBlurCapture={() => setIsPaused(false)}
+    >
+      {/* Left: Animated Orbital Stack Map */}
+      <div className="orbit-wrap">
+        <div
+          className="orbit"
+          role="img"
+          aria-label="Interactive skill map with Abdul Rehman at the centre and four skill groups around it: Frontend & Motion, Backend & APIs, Mobile & Databases, and Data & Analytics. The full list appears beside it."
         >
-          <span>All Stack</span>
-          <span className="cat-count">{allSkills.length}</span>
-        </button>
-        {skillGroups.map((g) => (
-          <button
-            key={g.group}
-            type="button"
-            role="tab"
-            aria-selected={selectedGroup === g.group}
-            className={`cat-pill ${selectedGroup === g.group ? 'is-active' : ''}`}
-            onClick={() => {
-              setSelectedGroup(g.group)
-              if (!g.items.includes(activeSkill)) {
-                pickSkill(g.items[0])
-              }
-            }}
-            data-cursor="FILTER"
-          >
-            <span>{g.group}</span>
-            <span className="cat-count">{g.items.length}</span>
-          </button>
-        ))}
-      </div>
+          {/* Crosshair Axes */}
+          <span className="axis ax-h" aria-hidden="true" />
+          <span className="axis ax-v" aria-hidden="true" />
 
-      {/* Playable Tile Deck + Live Inspector */}
-      <div className="stack-lab-grid">
-        <div className="stack-deck" role="listbox" aria-label="Choose a technology to inspect">
-          {visibleSkills.map((skill, idx) => {
-            const isActive = skill.name === currentSkill.name
+          {/* Quadrant Radial Glow Sectors */}
+          {quadrants.map((q) => (
+            <span
+              key={`sector-${q.id}`}
+              className={`sector ${q.sectorClass} ${activeId === q.id ? 'is-on' : ''}`}
+              style={{ '--c': q.color }}
+              aria-hidden="true"
+            />
+          ))}
+
+          {/* Concentric Spinning Orbital Rings with Satellite Dots */}
+          <i className="ring ring-hub dash" style={{ '--r': 22, '--c': '#00a7a5', '--t': '30s' }} aria-hidden="true">
+            <b className="sat" />
+          </i>
+          <i className="ring ring-a" style={{ '--r': 30, '--c': '#5f9a00', '--t': '46s' }} aria-hidden="true">
+            <b className="sat" />
+          </i>
+          <i className="ring ring-b" style={{ '--r': 41.5, '--c': '#6c7cff', '--t': '64s' }} aria-hidden="true">
+            <b className="sat" />
+          </i>
+          <i className="ring ring-edge dash" style={{ '--r': 48.5 }} aria-hidden="true" />
+
+          {/* Center Pulsing Hub */}
+          <div className="orbit-hub" aria-hidden="true">
+            <span className="orbit-hub-mark">
+              <span className="orbit-hub-glyph">&lt;/&gt;</span>
+            </span>
+            <strong>Mr AR</strong>
+            <small>STACK</small>
+          </div>
+
+          {/* Floating Coordinate-Placed Skill Pill Nodes */}
+          {allNodes.map((node) => {
+            const isOn = activeId === node.groupId
             return (
-              <button
-                key={skill.name}
-                type="button"
-                role="option"
-                aria-selected={isActive}
-                className={`stack-tile ${isActive ? 'is-active' : ''}`}
-                onClick={() => pickSkill(skill.name)}
-                data-cursor="INSPECT"
+              <div
+                key={node.name}
+                className={`orbit-node ${isOn ? 'is-on' : 'is-dim'}`}
+                style={{
+                  '--c': node.color,
+                  '--x': node.coords.x,
+                  '--y': node.coords.y,
+                }}
               >
-                <span className="stack-tile-idx">
-                  {String(idx + 1).padStart(2, '0')}
-                </span>
-                <strong className="stack-tile-name">{skill.name}</strong>
-                <span className="stack-tile-sub">{skill.role}</span>
-              </button>
+                <button
+                  type="button"
+                  className="orbit-node-pill"
+                  onMouseEnter={() => activateGroup(node.groupId)}
+                  onFocus={() => activateGroup(node.groupId)}
+                  onClick={() => activateGroup(node.groupId)}
+                  data-cursor="STACK"
+                  aria-label={`${node.name} — highlight group`}
+                >
+                  {node.name}
+                </button>
+              </div>
             )
           })}
+
+          {/* Corner Quadrant Labels */}
+          {quadrants.map((q) => (
+            <span
+              key={`q-${q.id}`}
+              className={`q-label ${q.labelClass} ${activeId === q.id ? 'is-on' : 'is-dim'}`}
+              style={{
+                '--c': q.color,
+                '--ct-light': q.textLight,
+                '--ct-dark': q.textDark,
+              }}
+              aria-hidden="true"
+            >
+              <i />
+              {q.shortLabel}
+            </span>
+          ))}
         </div>
+      </div>
 
-        {/* Live Inspector Console */}
-        <aside className="stack-inspector" aria-live="polite" key={`${currentSkill.name}-${pulseCount}`}>
-          <div className="inspector-top">
-            <span className="inspector-group">{currentSkill.group}</span>
-            <div className="inspector-controls">
-              <button
-                type="button"
-                className="inspector-btn"
-                onClick={() => cycle(-1)}
-                aria-label="Previous technology"
-                data-cursor="PREV"
+      {/* Right: Synchronized 4-Quadrant Skill Group List */}
+      <div className="stack-groups-wrap">
+        <ul className="stack-groups" aria-label="Skill groups">
+          {quadrants.map((q) => {
+            const isOn = activeId === q.id
+            return (
+              <li
+                key={q.id}
+                className={`stack-group ${isOn ? 'is-on' : 'is-dim'}`}
+                style={{
+                  '--c': q.color,
+                  '--ct-light': q.textLight,
+                  '--ct-dark': q.textDark,
+                }}
+                onMouseEnter={() => activateGroup(q.id)}
               >
-                ←
-              </button>
-              <button
-                type="button"
-                className="inspector-btn"
-                onClick={() => cycle(1)}
-                aria-label="Next technology"
-                data-cursor="NEXT"
-              >
-                →
-              </button>
-              <button
-                type="button"
-                className="inspector-btn inspector-btn--accent"
-                onClick={shuffle}
-                data-cursor="RANDOM"
-              >
-                ↻ Random
-              </button>
-            </div>
-          </div>
+                <button
+                  type="button"
+                  className="stack-group-hit"
+                  onClick={() => activateGroup(q.id)}
+                  onFocus={() => activateGroup(q.id)}
+                  aria-pressed={isOn}
+                  data-cursor="VIEW"
+                >
+                  <span className="sg-key" aria-hidden="true" />
+                  <div className="sg-body">
+                    <h3>{q.label}</h3>
+                    <p>{q.subtitle}</p>
+                    <ul className="sg-tools">
+                      {q.tools.map((tool) => (
+                        <li key={tool}>{tool}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </button>
+              </li>
+            )
+          })}
+        </ul>
 
-          <h3 className="inspector-title">{currentSkill.name}</h3>
-          <p className="inspector-role">{currentSkill.role}</p>
-          <p className="inspector-desc">{currentSkill.detail}</p>
-
-          <div className="inspector-tags">
-            {currentSkill.tags.map((tag) => (
-              <span key={tag} className="inspector-tag">
-                {tag}
-              </span>
+        {/* Fixed-height linked projects strip (prevents layout jump on auto-cycle) */}
+        <div
+          className="stack-linked"
+          style={{
+            '--c': activeQuadrant.color,
+            '--ct-light': activeQuadrant.textLight,
+            '--ct-dark': activeQuadrant.textDark,
+          }}
+          aria-live="polite"
+        >
+          <span className="stack-linked-label">USED IN</span>
+          <div className="stack-linked-list">
+            {linkedProjects.map((proj) => (
+              <button
+                key={proj.id}
+                type="button"
+                className="stack-linked-btn"
+                onClick={() => onOpenProject?.(proj)}
+                data-cursor="CASE"
+              >
+                <span>{proj.title}</span>
+                <span aria-hidden="true">↗</span>
+              </button>
             ))}
           </div>
-
-          <div className="inspector-projects">
-            <span className="modal-label">USED IN PROJECTS</span>
-            {linkedProjects.length > 0 ? (
-              <div className="inspector-proj-row">
-                {linkedProjects.map((proj) => (
-                  <button
-                    key={proj.id}
-                    type="button"
-                    className="inspector-proj-btn"
-                    onClick={() => onOpenProject(proj)}
-                    data-cursor="CASE"
-                  >
-                    <span>{proj.index}</span>
-                    <strong>{proj.title}</strong>
-                    <span aria-hidden="true">↗</span>
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <p className="inspector-empty">
-                Applied across landing pages, academic exercises, and ongoing full-stack practice.
-              </p>
-            )}
-          </div>
-        </aside>
+        </div>
       </div>
     </div>
   )
