@@ -135,15 +135,16 @@ export const PORTFOLIO_CONFIG = {
     {
       id: 'hotel-management',
       index: '04',
-      title: 'Hotel Management System',
+      title: 'Hotel Management System (Atlantis)',
       subtitle: 'Role-Based Hospitality Operations Suite',
       role: 'Team Lead',
       categories: ['web'],
       categoryLabel: 'Web App',
       category: 'MERN Stack · RBAC',
-      result: 'Academic Team Lead Project',
+      result: 'Academic Team Lead Project · Live Deployed',
       year: '2025',
       featured: false,
+      liveUrl: 'https://atlantis-hms-front-end-6pei.vercel.app/',
       image: './projects/hotel.jpg',
       imageAlt: 'Conceptual dark editorial showcase of a laptop running a hotel room-status dashboard in a boutique lobby',
       summary:

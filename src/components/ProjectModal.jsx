@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { trackEvent } from '../utils/analyticsTracker'
 import { ProjectArtwork } from './ProjectArtwork'
 
 export function ProjectModal({ project, onClose, email }) {
@@ -94,9 +95,21 @@ export function ProjectModal({ project, onClose, email }) {
             </div>
 
             <div className="modal-actions">
+              {project.liveUrl && (
+                <a
+                  className="btn btn--primary"
+                  href={project.liveUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => trackEvent('project_live_click', project.title, project.liveUrl)}
+                >
+                  Visit Live Demo ↗
+                </a>
+              )}
               <a
-                className="btn btn--primary"
+                className={project.liveUrl ? 'btn btn--ghost' : 'btn btn--primary'}
                 href={`mailto:${email}?subject=${encodeURIComponent(`Inquiry about ${project.title}`)}`}
+                onClick={() => trackEvent('email_click', `Project: ${project.title}`)}
               >
                 Discuss this project
               </a>

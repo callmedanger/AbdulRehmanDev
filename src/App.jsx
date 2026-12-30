@@ -540,7 +540,9 @@ export default function App() {
                         </p>
                         <div className="project-footer">
                           <span className="project-cat">{project.category}</span>
-                          <span className="project-cta">Inspect ↗</span>
+                          <span className="project-cta">
+                            {project.liveUrl ? 'Live · Inspect ↗' : 'Inspect ↗'}
+                          </span>
                         </div>
                       </div>
                     </button>
