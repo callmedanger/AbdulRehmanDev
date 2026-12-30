@@ -5,7 +5,7 @@ import {
   verifyPassword,
   verifySessionToken,
 } from './_lib/auth.js'
-import { getDb } from './_lib/mongo.js'
+import { describeMongoError, getDb } from './_lib/mongo.js'
 
 const SECTION_ORDER = ['top', 'work', 'events', 'experience', 'process', 'stack', 'contact']
 
@@ -239,7 +239,9 @@ export default async function handler(req, res) {
   }
 
   // Check DB configuration for GET/DELETE
+  let dbError = null
   const db = await getDb().catch((err) => {
+    dbError = err
     console.error('[analytics] MongoDB error:', err?.message)
     return 'ERROR'
   })
@@ -251,7 +253,7 @@ export default async function handler(req, res) {
     })
   }
   if (db === 'ERROR') {
-    return res.status(500).json({ error: 'Failed to connect to MongoDB.' })
+    return res.status(500).json({ error: describeMongoError(dbError) })
   }
 
   // Auth gate for GET & DELETE

@@ -205,7 +205,8 @@ export function AnalyticsDashboard() {
         return
       }
       if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`)
+        const errPayload = await res.json().catch(() => ({}))
+        throw new Error(errPayload?.error || `HTTP ${res.status}`)
       }
       const json = await res.json()
       setData(json)
