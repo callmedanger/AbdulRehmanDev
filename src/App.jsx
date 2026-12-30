@@ -13,6 +13,7 @@ import { ScrollBuildObserver } from './components/ScrollBuildObserver'
 import { TechStackLab } from './components/TechStackLab'
 import { PORTFOLIO_CONFIG } from './config/portfolioConfig'
 import { useBuildTimeline } from './hooks/useBuildTimeline'
+import { initAnalyticsTracker, trackEvent } from './utils/analyticsTracker'
 import { downloadCvSummary } from './utils/downloadCv'
 
 export default function App() {
@@ -53,6 +54,11 @@ export default function App() {
 
   const timeline = useBuildTimeline(intro)
 
+  // Initialize silent background visitor analytics (skips /analytics route automatically)
+  useEffect(() => {
+    return initAnalyticsTracker()
+  }, [])
+
   // Apply light/dark theme attribute on <html> and persist preference
   useEffect(() => {
     document.documentElement.dataset.theme = colorMode
@@ -68,7 +74,9 @@ export default function App() {
   }, [colorMode])
 
   const toggleTheme = () => {
-    setColorMode((prev) => (prev === 'dark' ? 'light' : 'dark'))
+    const next = colorMode === 'dark' ? 'light' : 'dark'
+    setColorMode(next)
+    trackEvent('theme_toggle', next)
   }
 
   const filteredProjects = useMemo(() => {
@@ -142,6 +150,7 @@ export default function App() {
     try {
       await navigator.clipboard.writeText(profile.email)
       setCopiedEmail(true)
+      trackEvent('email_copy', profile.email)
       window.setTimeout(() => setCopiedEmail(false), 2400)
     } catch {
       setCopiedEmail(false)
@@ -341,13 +350,17 @@ export default function App() {
                     data-cursor="MAIL"
                     target="_blank"
                     rel="noopener noreferrer"
+                    onClick={() => trackEvent('email_click', 'Hero Gmail')}
                   >
                     Hire Me / Email
                   </a>
                   <button
                     type="button"
                     className="btn btn--ghost"
-                    onClick={() => downloadCvSummary(PORTFOLIO_CONFIG)}
+                    onClick={() => {
+                      trackEvent('cv_download', 'Hero')
+                      downloadCvSummary(PORTFOLIO_CONFIG)
+                    }}
                     data-cursor="SAVE"
                   >
                     ↓ Download CV
@@ -355,7 +368,10 @@ export default function App() {
                   <button
                     type="button"
                     className="btn btn--text"
-                    onClick={() => setReelOpen(true)}
+                    onClick={() => {
+                      trackEvent('reel_open', 'Hero')
+                      setReelOpen(true)
+                    }}
                     data-cursor="REEL"
                   >
                     ▶ Watch Reel
@@ -369,6 +385,7 @@ export default function App() {
                     rel="noopener noreferrer"
                     className="micro-link"
                     data-cursor="OPEN"
+                    onClick={() => trackEvent('linkedin_click', 'Hero')}
                   >
                     LinkedIn ↗
                   </a>
@@ -379,6 +396,7 @@ export default function App() {
                       rel="noopener noreferrer"
                       className="micro-link"
                       data-cursor="OPEN"
+                      onClick={() => trackEvent('github_click', 'Hero')}
                     >
                       GitHub ↗
                     </a>
@@ -443,7 +461,10 @@ export default function App() {
                 <button
                   type="button"
                   className="btn btn--ghost btn--sm"
-                  onClick={() => setReelOpen(true)}
+                  onClick={() => {
+                    trackEvent('reel_open', 'Projects Section')
+                    setReelOpen(true)
+                  }}
                   data-cursor="REEL"
                 >
                   ▶ Open Showcase Reel
@@ -466,7 +487,10 @@ export default function App() {
                   role="tab"
                   aria-selected={activeCategory === cat.id}
                   className={`cat-pill ${activeCategory === cat.id ? 'is-active' : ''}`}
-                  onClick={() => setActiveCategory(cat.id)}
+                  onClick={() => {
+                    trackEvent('category_filter', cat.label)
+                    setActiveCategory(cat.id)
+                  }}
                   data-cursor="FILTER"
                 >
                   <span>{cat.label}</span>
@@ -488,7 +512,10 @@ export default function App() {
                     <button
                       type="button"
                       className="project-card-hit"
-                      onClick={() => setSelectedProject(project)}
+                      onClick={() => {
+                        trackEvent('project_open', project.title)
+                        setSelectedProject(project)
+                      }}
                       aria-label={`View case study for ${project.title}`}
                       data-cursor="CASE"
                     >
@@ -550,6 +577,7 @@ export default function App() {
                       rel="noopener noreferrer"
                       className="landing-card"
                       data-cursor="LIVE"
+                      onClick={() => trackEvent('landing_click', lp.title, lp.url)}
                     >
                       <div className="landing-card-top">
                         <span className="landing-idx">{lp.index}</span>
@@ -734,13 +762,17 @@ export default function App() {
                 href={`mailto:${profile.email}?subject=${encodeURIComponent('Project or Role Opportunity')}`}
                 className="btn btn--primary btn--lg"
                 data-cursor="MAIL"
+                onClick={() => trackEvent('email_click', 'Contact mailto')}
               >
                 {profile.email}
               </a>
               <button
                 type="button"
                 className="btn btn--ghost btn--lg"
-                onClick={() => downloadCvSummary(PORTFOLIO_CONFIG)}
+                onClick={() => {
+                  trackEvent('cv_download', 'Contact')
+                  downloadCvSummary(PORTFOLIO_CONFIG)
+                }}
                 data-cursor="SAVE"
               >
                 ↓ Download CV
@@ -759,13 +791,17 @@ export default function App() {
                 rel="noopener noreferrer"
                 className="btn btn--ghost btn--lg"
                 data-cursor="OPEN"
+                onClick={() => trackEvent('linkedin_click', 'Contact')}
               >
                 LinkedIn ↗
               </a>
               <button
                 type="button"
                 className="btn btn--text"
-                onClick={() => setCvOpen(true)}
+                onClick={() => {
+                  trackEvent('cv_preview', 'Contact')
+                  setCvOpen(true)
+                }}
                 data-cursor="CV"
               >
                 Preview CV
@@ -788,7 +824,10 @@ export default function App() {
             <button
               type="button"
               className="text-link-btn"
-              onClick={() => timeline.replay('intro')}
+              onClick={() => {
+                trackEvent('replay_intro', 'Footer')
+                timeline.replay('intro')
+              }}
               disabled={timeline.reducedMotion}
             >
               ↻ Replay Intro
