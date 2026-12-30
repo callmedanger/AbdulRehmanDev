@@ -73,11 +73,17 @@ export async function getDb() {
       const db = connected.db(dbName)
       try {
         const sessions = db.collection('sessions')
+        const leads = db.collection('leads')
         await Promise.all([
           sessions.createIndex({ sessionId: 1 }, { unique: true }),
           sessions.createIndex({ accessedAt: -1 }),
-          sessions.createIndex({ visitorId: 1 }),
+          sessions.createIndex({ visitorId: 1, accessedAt: -1 }),
           sessions.createIndex({ lastSeenAt: -1 }),
+          leads.createIndex({ leadId: 1 }, { unique: true }),
+          leads.createIndex({ createdAt: -1 }),
+          leads.createIndex({ visitorId: 1 }),
+          leads.createIndex({ email: 1 }),
+          leads.createIndex({ status: 1 }),
         ])
       } catch {
         // Index creation errors should not block tracking writes

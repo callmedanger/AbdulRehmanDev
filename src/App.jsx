@@ -6,6 +6,7 @@ import { CustomCursor } from './components/CustomCursor'
 import { CvModal } from './components/CvModal'
 import { EventsCarousel } from './components/EventsCarousel'
 import { LanyardShowcase } from './components/LanyardShowcase'
+import { LeadForm } from './components/LeadForm'
 import { ProjectArtwork } from './components/ProjectArtwork'
 import { ProjectModal } from './components/ProjectModal'
 import { ReelModal } from './components/ReelModal'
@@ -756,7 +757,7 @@ export default function App() {
               SOMETHING <span className="accent-text">SHARP.</span>
             </h2>
             <p className="contact-lead">
-              Available for software engineering roles, internships, and select freelance web or Flutter builds. Reach out directly by email or LinkedIn — no fake contact forms, straight to my inbox.
+              Available for software engineering roles, internships, and select freelance web or Flutter builds. Send your project details below or reach out directly by email or LinkedIn.
             </p>
 
             <div className="contact-actions">
@@ -808,6 +809,10 @@ export default function App() {
               >
                 Preview CV
               </button>
+            </div>
+
+            <div className="contact-form-wrap">
+              <LeadForm />
             </div>
           </div>
         </section>

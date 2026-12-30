@@ -2,7 +2,7 @@ import { getGeoInfo, parseUserAgent } from './_lib/geo.js'
 import { getDb } from './_lib/mongo.js'
 
 const MAX_STRING = 300
-const MAX_EVENTS = 100
+const MAX_EVENTS = 120
 const MAX_DURATION_SEC = 60 * 60 * 6 // 6 hours cap per session
 
 function cleanStr(val, max = MAX_STRING) {
@@ -91,10 +91,17 @@ export default async function handler(req, res) {
 
   const now = new Date()
   const sessions = db.collection('sessions')
+  const leads = db.collection('leads')
 
   try {
     if (type === 'session_start') {
-      const geo = await getGeoInfo(req)
+      const [geo, knownLead] = await Promise.all([
+        getGeoInfo(req),
+        leads.findOne(
+          { visitorId },
+          { sort: { createdAt: -1 }, projection: { _id: 0, leadId: 1, name: 1, email: 1, company: 1, phone: 1 } }
+        ).catch(() => null),
+      ])
       const ua = parseUserAgent(req.headers['user-agent'] || payload.userAgent || '')
       const referrer = cleanStr(payload.referrer, 400)
       const referrerHost = sanitizeReferrerHost(referrer)
@@ -115,11 +122,15 @@ export default async function handler(req, res) {
         utmSource: cleanStr(payload.utmSource, 100),
         utmMedium: cleanStr(payload.utmMedium, 100),
         utmCampaign: cleanStr(payload.utmCampaign, 100),
+        utmTerm: cleanStr(payload.utmTerm, 100),
+        utmContent: cleanStr(payload.utmContent, 100),
         refTag: cleanStr(payload.refTag, 100),
         language: cleanStr(payload.language, 40),
         colorScheme: cleanStr(payload.colorScheme, 16),
         connectionType: cleanStr(payload.connectionType, 32),
         touchSupport: Boolean(payload.touchSupport),
+        hardwareConcurrency: Math.round(clampNum(payload.hardwareConcurrency, 0, 256)),
+        deviceMemory: Math.round(clampNum(payload.deviceMemory, 0, 128) * 10) / 10,
         screenWidth: Math.round(clampNum(payload.screenWidth, 0, 10000)),
         screenHeight: Math.round(clampNum(payload.screenHeight, 0, 10000)),
         viewportWidth: Math.round(clampNum(payload.viewportWidth, 0, 10000)),
@@ -139,6 +150,15 @@ export default async function handler(req, res) {
         sectionTimes: sanitizeSectionTimes(payload.sectionTimes),
         events: [],
         ended: false,
+        ...(knownLead
+          ? {
+              leadId: knownLead.leadId,
+              leadName: knownLead.name,
+              leadEmail: knownLead.email,
+              leadCompany: knownLead.company || '',
+              leadPhone: knownLead.phone || '',
+            }
+          : {}),
       }
 
       await sessions.updateOne(
@@ -174,7 +194,7 @@ export default async function handler(req, res) {
       const update = {
         $set: {
           lastSeenAt: now,
-          ...(type === 'session_end' ? { ended: true } : {}),
+          ...(type === 'session_end' ? { ended: true } : { ended: false }),
           ...(payload.exitPath ? { exitPath: cleanStr(payload.exitPath, 160) } : {}),
         },
         $max: maxFields,

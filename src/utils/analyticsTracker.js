@@ -1,8 +1,10 @@
 const VISITOR_KEY = 'ar_portfolio_vid'
 const VISIT_COUNT_KEY = 'ar_portfolio_visits'
 const LOCAL_SESSIONS_KEY = 'ar_portfolio_local_sessions'
+const LOCAL_LEADS_KEY = 'ar_portfolio_local_leads'
 const TRACK_ENDPOINT = '/api/track'
 const SECTION_IDS = ['top', 'work', 'events', 'experience', 'process', 'stack', 'contact']
+const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 let trackerState = null
 
@@ -120,6 +122,20 @@ function writeLocalSessions(list) {
   safeSetStorage('local', LOCAL_SESSIONS_KEY, JSON.stringify(list.slice(0, 300)))
 }
 
+function readLocalLeads() {
+  try {
+    const raw = safeGetStorage('local', LOCAL_LEADS_KEY)
+    const parsed = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function writeLocalLeads(list) {
+  safeSetStorage('local', LOCAL_LEADS_KEY, JSON.stringify(list.slice(0, 300)))
+}
+
 function upsertLocalSession(payload) {
   const list = readLocalSessions()
   const idx = list.findIndex((s) => s.sessionId === payload.sessionId)
@@ -129,6 +145,7 @@ function upsertLocalSession(payload) {
     if (idx === -1) {
       const tz = payload.timezone || ''
       const cityGuess = tz.includes('/') ? tz.split('/').pop().replace(/_/g, ' ') : ''
+      const knownLead = readLocalLeads().find((l) => l.visitorId && l.visitorId === payload.visitorId)
       list.unshift({
         sessionId: payload.sessionId,
         visitorId: payload.visitorId,
@@ -145,11 +162,15 @@ function upsertLocalSession(payload) {
         utmSource: payload.utmSource || '',
         utmMedium: payload.utmMedium || '',
         utmCampaign: payload.utmCampaign || '',
+        utmTerm: payload.utmTerm || '',
+        utmContent: payload.utmContent || '',
         refTag: payload.refTag || '',
         language: payload.language || '',
         colorScheme: payload.colorScheme || '',
         connectionType: payload.connectionType || '',
         touchSupport: Boolean(payload.touchSupport),
+        hardwareConcurrency: payload.hardwareConcurrency || 0,
+        deviceMemory: payload.deviceMemory || 0,
         screenWidth: payload.screenWidth || 0,
         screenHeight: payload.screenHeight || 0,
         viewportWidth: payload.viewportWidth || 0,
@@ -175,6 +196,15 @@ function upsertLocalSession(payload) {
         sectionTimes: payload.sectionTimes || {},
         events: [],
         ended: false,
+        ...(knownLead
+          ? {
+              leadId: knownLead.leadId,
+              leadName: knownLead.name,
+              leadEmail: knownLead.email,
+              leadCompany: knownLead.company || '',
+              leadPhone: knownLead.phone || '',
+            }
+          : {}),
       })
       writeLocalSessions(list)
     }
@@ -186,7 +216,7 @@ function upsertLocalSession(payload) {
 
   if (payload.type === 'heartbeat' || payload.type === 'session_end') {
     current.lastSeenAt = nowIso
-    if (payload.type === 'session_end') current.ended = true
+    current.ended = payload.type === 'session_end'
     current.durationSec = Math.max(current.durationSec || 0, payload.durationSec || 0)
     current.activeTimeSec = Math.max(current.activeTimeSec || 0, payload.activeTimeSec || 0)
     current.scrollTimeSec = Math.max(current.scrollTimeSec || 0, payload.scrollTimeSec || 0)
@@ -221,7 +251,7 @@ function upsertLocalSession(payload) {
       at: nowIso,
       elapsedSec: payload.elapsedSec || 0,
     })
-    current.events = evs.slice(-100)
+    current.events = evs.slice(-120)
     writeLocalSessions(list)
   }
 }
@@ -284,6 +314,33 @@ function buildMetricsSnapshot() {
       Object.entries(trackerState.sectionTimes).map(([k, v]) => [k, Math.round(v * 10) / 10])
     ),
     exitPath: window.location.pathname + window.location.hash,
+  }
+}
+
+export function getTrackerContext() {
+  if (typeof window === 'undefined') return {}
+  const params = new URLSearchParams(window.location.search)
+  let tz
+  try {
+    tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''
+  } catch {
+    tz = ''
+  }
+  const snap = trackerState ? buildMetricsSnapshot() : {}
+  return {
+    visitorId: trackerState?.visitorId || safeGetStorage('local', VISITOR_KEY) || '',
+    sessionId: trackerState?.sessionId || '',
+    referrer: document.referrer || '',
+    entryPath: window.location.pathname + window.location.search,
+    utmSource: params.get('utm_source') || '',
+    utmMedium: params.get('utm_medium') || '',
+    utmCampaign: params.get('utm_campaign') || '',
+    refTag: params.get('ref') || params.get('from') || '',
+    timezone: tz,
+    durationSec: snap.durationSec || 0,
+    activeTimeSec: snap.activeTimeSec || 0,
+    maxScrollDepth: snap.maxScrollDepth || 0,
+    sectionsViewed: snap.sectionsViewed || ['top'],
   }
 }
 
@@ -371,11 +428,15 @@ export function initAnalyticsTracker() {
     utmSource: params.get('utm_source') || '',
     utmMedium: params.get('utm_medium') || '',
     utmCampaign: params.get('utm_campaign') || '',
+    utmTerm: params.get('utm_term') || '',
+    utmContent: params.get('utm_content') || '',
     refTag: params.get('ref') || params.get('from') || '',
     language: navigator.language || '',
     colorScheme: window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
     connectionType: connection?.effectiveType || '',
     touchSupport: 'ontouchstart' in window || navigator.maxTouchPoints > 0,
+    hardwareConcurrency: navigator.hardwareConcurrency || 0,
+    deviceMemory: navigator.deviceMemory || 0,
     screenWidth: window.screen?.width || 0,
     screenHeight: window.screen?.height || 0,
     viewportWidth: window.innerWidth || 0,
@@ -463,12 +524,10 @@ export function initAnalyticsTracker() {
         trackerState.activeTimeSec += dt
         trackerState.dirty = true
       }
-      // Count active scrolling time if scrolled within the last 1.5 seconds
       if (trackerState.lastScrollPerf > 0 && now - trackerState.lastScrollPerf < 1500) {
         trackerState.scrollTimeSec += dt
         trackerState.dirty = true
       }
-      // Add dwell time to the dominant visible section
       if (trackerState.currentSection && idleMs < 60000) {
         const key = trackerState.currentSection
         trackerState.sectionTimes[key] = (trackerState.sectionTimes[key] || 0) + dt
@@ -495,7 +554,6 @@ export function initAnalyticsTracker() {
     trackerState.dirty = false
   }
 
-  // Periodic heartbeat every 15 seconds while tab is open
   const heartbeatTimer = window.setInterval(() => {
     if (!trackerState || !trackerState.dirty) return
     if (document.visibilityState === 'visible') {
@@ -551,8 +609,151 @@ function topList(map, limit = 10) {
     .map(([name, count]) => ({ name, count }))
 }
 
+function computeEngagementScore(session) {
+  const active = Number(session.activeTimeSec) || 0
+  const scroll = Number(session.maxScrollDepth) || 0
+  const sections = Array.isArray(session.sectionsViewed) ? session.sectionsViewed.length : 0
+  const events = Array.isArray(session.events) ? session.events.length : 0
+  const hasLead = Boolean(session.leadEmail || session.leadId)
+  const isReturning = Boolean(session.isReturning)
+
+  const timePts = Math.min(30, Math.round((active / 120) * 30))
+  const scrollPts = Math.min(25, Math.round((scroll / 100) * 25))
+  const sectionPts = Math.min(15, Math.round((sections / SECTION_IDS.length) * 15))
+  const eventPts = Math.min(20, events * 5)
+  const bonus = (isReturning ? 5 : 0) + (hasLead ? 20 : 0)
+  return Math.min(100, timePts + scrollPts + sectionPts + eventPts + bonus)
+}
+
+export function saveLocalLead(payload) {
+  const nowIso = new Date().toISOString()
+  const leadId = randomId('lead')
+  const tz = payload.timezone || ''
+  const cityGuess = tz.includes('/') ? tz.split('/').pop().replace(/_/g, ' ') : ''
+  const doc = {
+    leadId,
+    name: payload.name,
+    email: payload.email,
+    phone: payload.phone || '',
+    company: payload.company || '',
+    projectType: payload.projectType || 'General Inquiry',
+    budget: payload.budget || '',
+    message: payload.message || '',
+    sourceForm: payload.sourceForm || 'contact_form',
+    status: 'new',
+    notes: '',
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    visitorId: payload.visitorId || '',
+    sessionId: payload.sessionId || '',
+    geo: {
+      ip: 'local',
+      city: cityGuess || 'Local Preview',
+      country: 'Local Device',
+    },
+    device: parseClientUa(navigator.userAgent),
+    referrer: payload.referrer || '',
+    referrerHost: getReferrerHost(payload.referrer),
+    utmSource: payload.utmSource || '',
+    utmMedium: payload.utmMedium || '',
+    utmCampaign: payload.utmCampaign || '',
+    refTag: payload.refTag || '',
+    telemetrySnapshot: {
+      durationSec: payload.durationSec || 0,
+      activeTimeSec: payload.activeTimeSec || 0,
+      maxScrollDepth: payload.maxScrollDepth || 0,
+      sectionsViewed: payload.sectionsViewed || ['top'],
+      entryPath: payload.entryPath || '/',
+      clientTimezone: tz,
+    },
+  }
+  const leads = readLocalLeads()
+  leads.unshift(doc)
+  writeLocalLeads(leads)
+
+  if (doc.visitorId) {
+    const sessions = readLocalSessions().map((s) =>
+      s.visitorId === doc.visitorId
+        ? {
+            ...s,
+            leadId: doc.leadId,
+            leadName: doc.name,
+            leadEmail: doc.email,
+            leadCompany: doc.company,
+            leadPhone: doc.phone,
+          }
+        : s
+    )
+    writeLocalSessions(sessions)
+  }
+  return doc
+}
+
+export function getLocalLeads({ status = 'all', search = '' } = {}) {
+  const all = readLocalLeads()
+  const stats = {
+    total: all.length,
+    newCount: all.filter((l) => (l.status || 'new') === 'new').length,
+    contactedCount: all.filter((l) => l.status === 'contacted').length,
+    qualifiedCount: all.filter((l) => l.status === 'qualified').length,
+    closedCount: all.filter((l) => l.status === 'closed').length,
+  }
+  let filtered = all
+  if (status && status !== 'all') {
+    filtered = filtered.filter((l) => (l.status || 'new') === status)
+  }
+  const q = search.trim().toLowerCase()
+  if (q) {
+    filtered = filtered.filter((l) =>
+      [l.leadId, l.name, l.email, l.phone, l.company, l.projectType, l.message, l.notes]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(q)
+    )
+  }
+  return { stats, leads: filtered }
+}
+
+export function updateLocalLead(leadId, patch) {
+  const list = readLocalLeads().map((l) =>
+    l.leadId === leadId ? { ...l, ...patch, updatedAt: new Date().toISOString() } : l
+  )
+  writeLocalLeads(list)
+}
+
+export function deleteLocalLead(leadId) {
+  writeLocalLeads(readLocalLeads().filter((l) => l.leadId !== leadId))
+  const sessions = readLocalSessions().map((s) => {
+    if (s.leadId !== leadId) return s
+    const copy = { ...s }
+    delete copy.leadId
+    delete copy.leadName
+    delete copy.leadEmail
+    delete copy.leadCompany
+    delete copy.leadPhone
+    return copy
+  })
+  writeLocalSessions(sessions)
+}
+
+export function clearLocalLeads() {
+  writeLocalLeads([])
+  const sessions = readLocalSessions().map((s) => {
+    const copy = { ...s }
+    delete copy.leadId
+    delete copy.leadName
+    delete copy.leadEmail
+    delete copy.leadCompany
+    delete copy.leadPhone
+    return copy
+  })
+  writeLocalSessions(sessions)
+}
+
 export function getLocalAnalyticsData({ range = '7d', filter = 'all', search = '', page = 1, limit = 30 } = {}) {
   const raw = readLocalSessions()
+  const rawLeads = readLocalLeads()
   const now = Date.now()
   let startMs = 0
   if (range === 'today') {
@@ -564,9 +765,24 @@ export function getLocalAnalyticsData({ range = '7d', filter = 'all', search = '
   else if (range === '30d') startMs = now - 30 * 24 * 3600 * 1000
   else if (range === '90d') startMs = now - 90 * 24 * 3600 * 1000
 
-  const allSessions = startMs
+  const allSessions = (startMs
     ? raw.filter((s) => new Date(s.accessedAt).getTime() >= startMs)
     : raw
+  ).map((s) => ({ ...s }))
+
+  const allLeadsInRange = startMs
+    ? rawLeads.filter((l) => new Date(l.createdAt).getTime() >= startMs)
+    : rawLeads
+
+  const leadByVisitor = new Map()
+  const leadsByDay = new Map()
+  for (const l of allLeadsInRange) {
+    if (l.visitorId && !leadByVisitor.has(l.visitorId)) leadByVisitor.set(l.visitorId, l)
+    if (l.createdAt) {
+      const dk = new Date(l.createdAt).toISOString().slice(0, 10)
+      leadsByDay.set(dk, (leadsByDay.get(dk) || 0) + 1)
+    }
+  }
 
   const totalSessions = allSessions.length
   const uniqueVisitors = new Set()
@@ -580,6 +796,7 @@ export function getLocalAnalyticsData({ range = '7d', filter = 'all', search = '
   let totalScrollDepth = 0
   let totalScrollDistance = 0
   let totalEvents = 0
+  let totalScore = 0
   let bounceCount = 0
 
   const countries = new Map()
@@ -587,19 +804,62 @@ export function getLocalAnalyticsData({ range = '7d', filter = 'all', search = '
   const devices = new Map()
   const browsers = new Map()
   const osList = new Map()
+  const screens = new Map()
+  const languages = new Map()
+  const colorSchemes = new Map()
+  const entryPaths = new Map()
   const referrers = new Map()
   const actions = new Map()
   const dailyMap = new Map()
+  const campaignMap = new Map()
+  const visitorMap = new Map()
   const hourly = Array.from({ length: 24 }, (_, hour) => ({ hour, count: 0 }))
+  const heatmap = Array.from({ length: 7 }, (_, day) => ({
+    day,
+    label: DAY_LABELS[day],
+    hours: Array(24).fill(0),
+  }))
   const scrollFunnel = { p25: 0, p50: 0, p75: 0, p90: 0, p100: 0 }
   const sectionStats = Object.fromEntries(
     SECTION_IDS.map((id) => [id, { id, viewers: 0, totalTimeSec: 0 }])
   )
+  const liveSessions = []
+  const recentEvents = []
 
   for (const s of allSessions) {
     uniqueVisitors.add(s.visitorId)
     if (s.isReturning) returningSessions += 1
-    if (!s.ended && new Date(s.lastSeenAt || s.accessedAt).getTime() >= liveCutoff) liveNow += 1
+    const linked = leadByVisitor.get(s.visitorId)
+    if (!s.leadEmail && linked) {
+      s.leadId = linked.leadId
+      s.leadName = linked.name
+      s.leadEmail = linked.email
+      s.leadCompany = linked.company || ''
+      s.leadPhone = linked.phone || ''
+    }
+    s.engagementScore = computeEngagementScore(s)
+    totalScore += s.engagementScore
+
+    if (!s.ended && new Date(s.lastSeenAt || s.accessedAt).getTime() >= liveCutoff) {
+      liveNow += 1
+      liveSessions.push({
+        sessionId: s.sessionId,
+        visitorId: s.visitorId,
+        leadName: s.leadName || '',
+        leadEmail: s.leadEmail || '',
+        city: s.geo?.city || 'Local Preview',
+        country: s.geo?.country || 'Local Device',
+        deviceType: s.device?.deviceType || 'Desktop',
+        browser: s.device?.browser || 'Unknown',
+        source: s.utmSource || s.refTag || s.referrerHost || 'Direct',
+        maxScrollDepth: Number(s.maxScrollDepth) || 0,
+        durationSec: Number(s.durationSec) || 0,
+        sectionsViewed: s.sectionsViewed || ['top'],
+        lastSeenAt: s.lastSeenAt || s.accessedAt,
+        accessedAt: s.accessedAt,
+        eventsCount: Array.isArray(s.events) ? s.events.length : 0,
+      })
+    }
 
     const dur = Number(s.durationSec) || 0
     const active = Number(s.activeTimeSec) || 0
@@ -627,16 +887,77 @@ export function getLocalAnalyticsData({ range = '7d', filter = 'all', search = '
     incrementMap(devices, s.device?.deviceType || 'Desktop')
     incrementMap(browsers, s.device?.browser || 'Unknown')
     incrementMap(osList, s.device?.os || 'Unknown')
-    incrementMap(referrers, s.utmSource || s.refTag || s.referrerHost || 'Direct')
+    if (s.screenWidth && s.screenHeight) incrementMap(screens, `${s.screenWidth}×${s.screenHeight}`)
+    if (s.language) incrementMap(languages, s.language)
+    if (s.colorScheme) incrementMap(colorSchemes, s.colorScheme === 'dark' ? 'Dark Mode' : 'Light Mode')
+    incrementMap(entryPaths, s.entryPath || '/')
+    const source = s.utmSource || s.refTag || s.referrerHost || 'Direct'
+    incrementMap(referrers, source)
+
+    const campKey = `${source}|||${s.utmMedium || ''}|||${s.utmCampaign || ''}|||${s.refTag || ''}`
+    if (!campaignMap.has(campKey)) {
+      campaignMap.set(campKey, {
+        source,
+        medium: s.utmMedium || '—',
+        campaign: s.utmCampaign || '—',
+        refTag: s.refTag || '',
+        sessions: 0,
+        visitors: new Set(),
+        leads: new Set(),
+        totalDuration: 0,
+        totalScore: 0,
+      })
+    }
+    const camp = campaignMap.get(campKey)
+    camp.sessions += 1
+    camp.visitors.add(s.visitorId)
+    camp.totalDuration += dur
+    camp.totalScore += s.engagementScore
+    if (s.leadId || s.leadEmail) camp.leads.add(s.leadId || s.leadEmail)
+
+    if (!visitorMap.has(s.visitorId)) {
+      visitorMap.set(s.visitorId, {
+        visitorId: s.visitorId,
+        sessionsCount: 0,
+        totalDurationSec: 0,
+        totalActiveTimeSec: 0,
+        maxScrollDepth: 0,
+        totalEvents: 0,
+        maxEngagementScore: 0,
+        firstSeenAt: s.accessedAt,
+        lastSeenAt: s.lastSeenAt || s.accessedAt,
+        geo: s.geo || {},
+        device: s.device || {},
+        sources: new Set(),
+        leadId: s.leadId || '',
+        leadName: s.leadName || '',
+        leadEmail: s.leadEmail || '',
+        leadCompany: s.leadCompany || '',
+        leadPhone: s.leadPhone || '',
+        sessionIds: [],
+      })
+    }
+    const vp = visitorMap.get(s.visitorId)
+    vp.sessionsCount += 1
+    vp.totalDurationSec += dur
+    vp.totalActiveTimeSec += active
+    vp.maxScrollDepth = Math.max(vp.maxScrollDepth, scrollD)
+    vp.totalEvents += evs.length
+    vp.maxEngagementScore = Math.max(vp.maxEngagementScore, s.engagementScore)
+    if (new Date(s.accessedAt).getTime() < new Date(vp.firstSeenAt).getTime()) vp.firstSeenAt = s.accessedAt
+    if (new Date(s.lastSeenAt || s.accessedAt).getTime() > new Date(vp.lastSeenAt).getTime()) vp.lastSeenAt = s.lastSeenAt || s.accessedAt
+    vp.sources.add(source)
+    vp.sessionIds.push(s.sessionId)
 
     const accessed = new Date(s.accessedAt)
     if (!Number.isNaN(accessed.getTime())) {
       const dayKey = accessed.toISOString().slice(0, 10)
-      if (!dailyMap.has(dayKey)) dailyMap.set(dayKey, { date: dayKey, sessions: 0, visitors: new Set() })
+      if (!dailyMap.has(dayKey)) dailyMap.set(dayKey, { date: dayKey, sessions: 0, visitors: new Set(), leads: 0 })
       const b = dailyMap.get(dayKey)
       b.sessions += 1
       b.visitors.add(s.visitorId)
-      hourly[accessed.getHours()].count += 1
+      hourly[accessed.getUTCHours()].count += 1
+      heatmap[accessed.getUTCDay()].hours[accessed.getUTCHours()] += 1
     }
 
     const viewed = new Set(Array.isArray(s.sectionsViewed) ? s.sectionsViewed : [])
@@ -647,12 +968,30 @@ export function getLocalAnalyticsData({ range = '7d', filter = 'all', search = '
     }
     for (const ev of evs) {
       incrementMap(actions, ev.label ? `${ev.name}: ${ev.label}` : ev.name)
+      recentEvents.push({
+        at: ev.at || s.lastSeenAt || s.accessedAt,
+        name: ev.name,
+        label: ev.label || '',
+        detail: ev.detail || '',
+        section: ev.section || '',
+        sessionId: s.sessionId,
+        visitorId: s.visitorId,
+        leadName: s.leadName || '',
+        city: s.geo?.city || 'Local Preview',
+      })
     }
+  }
+
+  for (const [dk, lCount] of leadsByDay.entries()) {
+    if (!dailyMap.has(dk)) dailyMap.set(dk, { date: dk, sessions: 0, visitors: new Set(), leads: lCount })
+    else dailyMap.get(dk).leads = lCount
   }
 
   let filtered = allSessions
   if (filter === 'returning') filtered = filtered.filter((s) => s.isReturning)
   else if (filter === 'new') filtered = filtered.filter((s) => !s.isReturning)
+  else if (filter === 'leads') filtered = filtered.filter((s) => Boolean(s.leadEmail || s.leadId))
+  else if (filter === 'high_intent') filtered = filtered.filter((s) => (s.engagementScore || 0) >= 55 || Boolean(s.leadEmail))
   else if (filter === 'engaged') {
     filtered = filtered.filter(
       (s) => (Number(s.maxScrollDepth) || 0) >= 60 || (Array.isArray(s.events) && s.events.length > 0)
@@ -662,7 +1001,18 @@ export function getLocalAnalyticsData({ range = '7d', filter = 'all', search = '
   const q = search.trim().toLowerCase()
   if (q) {
     filtered = filtered.filter((s) =>
-      [s.visitorId, s.geo?.city, s.geo?.country, s.device?.browser, s.device?.os, s.referrerHost, s.refTag]
+      [
+        s.visitorId,
+        s.leadName,
+        s.leadEmail,
+        s.leadCompany,
+        s.geo?.city,
+        s.geo?.country,
+        s.device?.browser,
+        s.device?.os,
+        s.referrerHost,
+        s.refTag,
+      ]
         .filter(Boolean)
         .join(' ')
         .toLowerCase()
@@ -670,6 +1020,8 @@ export function getLocalAnalyticsData({ range = '7d', filter = 'all', search = '
     )
   }
 
+  recentEvents.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime())
+  const bounceRate = totalSessions ? Math.round((bounceCount / totalSessions) * 100) : 0
   const startIdx = (page - 1) * limit
   return {
     mode: 'local',
@@ -687,13 +1039,20 @@ export function getLocalAnalyticsData({ range = '7d', filter = 'all', search = '
       avgScrollDepth: totalSessions ? Math.round(totalScrollDepth / totalSessions) : 0,
       avgScrollDistancePx: totalSessions ? Math.round(totalScrollDistance / totalSessions) : 0,
       totalEvents,
-      bounceRate: totalSessions ? Math.round((bounceCount / totalSessions) * 100) : 0,
+      bounceRate,
+      engagementRate: totalSessions ? 100 - bounceRate : 0,
+      avgEngagementScore: totalSessions ? Math.round(totalScore / totalSessions) : 0,
+      totalLeads: allLeadsInRange.length,
+      newLeadsCount: allLeadsInRange.filter((l) => (l.status || 'new') === 'new').length,
+      conversionRate: uniqueVisitors.size ? Math.round((allLeadsInRange.length / uniqueVisitors.size) * 1000) / 10 : 0,
+      deltas: null,
     },
     daily: Array.from(dailyMap.values())
       .sort((a, b) => a.date.localeCompare(b.date))
-      .slice(-30)
-      .map((d) => ({ date: d.date, sessions: d.sessions, visitors: d.visitors.size })),
+      .slice(-45)
+      .map((d) => ({ date: d.date, sessions: d.sessions, visitors: d.visitors.size, leads: d.leads || 0 })),
     hourly,
+    heatmap,
     scrollFunnel: [
       { label: '25%', count: scrollFunnel.p25, pct: totalSessions ? Math.round((scrollFunnel.p25 / totalSessions) * 100) : 0 },
       { label: '50%', count: scrollFunnel.p50, pct: totalSessions ? Math.round((scrollFunnel.p50 / totalSessions) * 100) : 0 },
@@ -710,11 +1069,35 @@ export function getLocalAnalyticsData({ range = '7d', filter = 'all', search = '
         avgTimeSec: st.viewers ? Math.round((st.totalTimeSec / st.viewers) * 10) / 10 : 0,
       }
     }),
+    campaigns: Array.from(campaignMap.values()).map((c) => ({
+      source: c.source,
+      medium: c.medium,
+      campaign: c.campaign,
+      refTag: c.refTag,
+      sessions: c.sessions,
+      visitors: c.visitors.size,
+      leads: c.leads.size,
+      avgDurationSec: c.sessions ? Math.round((c.totalDuration / c.sessions) * 10) / 10 : 0,
+      avgScore: c.sessions ? Math.round(c.totalScore / c.sessions) : 0,
+      conversionPct: c.visitors.size ? Math.round((c.leads.size / c.visitors.size) * 1000) / 10 : 0,
+    })),
+    visitors: Array.from(visitorMap.values()).map((v) => ({
+      ...v,
+      sources: Array.from(v.sources),
+      totalDurationSec: Math.round(v.totalDurationSec * 10) / 10,
+      totalActiveTimeSec: Math.round(v.totalActiveTimeSec * 10) / 10,
+    })),
+    liveSessions,
+    recentEvents: recentEvents.slice(0, 60),
     countries: topList(countries, 10),
     cities: topList(cities, 10),
     devices: topList(devices, 6),
     browsers: topList(browsers, 8),
     os: topList(osList, 8),
+    screens: topList(screens, 8),
+    languages: topList(languages, 8),
+    colorSchemes: topList(colorSchemes, 4),
+    entryPaths: topList(entryPaths, 8),
     referrers: topList(referrers, 10),
     actions: topList(actions, 12),
     sessions: filtered.slice(startIdx, startIdx + limit),
