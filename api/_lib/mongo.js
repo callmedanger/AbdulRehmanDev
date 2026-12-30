@@ -2,17 +2,33 @@ import { MongoClient } from 'mongodb'
 
 const globalForMongo = globalThis
 
+function sanitizeErrorText(err) {
+  const parts = []
+  if (err?.name) parts.push(err.name)
+  if (err?.code != null) parts.push(`code=${err.code}`)
+  let raw = String(err?.message || '')
+  // Redact any connection strings or credentials before returning to authenticated admin
+  raw = raw.replace(/mongodb(\+srv)?:\/\/[^\s]+/gi, '[REDACTED_URI]')
+  raw = raw.replace(/\/\/[^:\s]+:[^@\s]+@/g, '//[REDACTED]@')
+  if (raw) parts.push(raw.slice(0, 220))
+  const causeMsg = String(err?.cause?.message || '').replace(/mongodb(\+srv)?:\/\/[^\s]+/gi, '[REDACTED_URI]')
+  if (causeMsg) parts.push(`cause=${causeMsg.slice(0, 160)}`)
+  return parts.join(' | ')
+}
+
 export function describeMongoError(err) {
   const msg = String(err?.message || '').toLowerCase()
+  const detail = sanitizeErrorText(err)
+  const suffix = detail ? ` [${detail}]` : ''
   if (!process.env.MONGODB_URI) return 'MONGODB_URI is missing.'
   if (/<db_password>|<password>/i.test(process.env.MONGODB_URI)) {
     return 'Replace <db_password> in MONGODB_URI with your real MongoDB Atlas password.'
   }
-  if (!/^mongodb(\+srv)?:\/\//.test(process.env.MONGODB_URI.trim())) {
+  if (!/^mongodb(\+srv)?:\/\//.test(process.env.MONGODB_URI.trim().replace(/^["']|["']$/g, ''))) {
     return 'MONGODB_URI must start with mongodb+srv:// or mongodb:// (no extra quotes).'
   }
   if (msg.includes('bad auth') || msg.includes('authentication failed') || err?.code === 8000) {
-    return 'MongoDB authentication failed — check username/password in MONGODB_URI (and URL-encode special characters).'
+    return `MongoDB authentication failed — check username/password in MONGODB_URI (and URL-encode special characters).${suffix}`
   }
   if (
     msg.includes('timed out') ||
@@ -22,15 +38,15 @@ export function describeMongoError(err) {
     msg.includes('ssl alert') ||
     msg.includes('tlsv1 alert internal error')
   ) {
-    return 'MongoDB Atlas blocked or timed out — enable 0.0.0.0/0 in Atlas Network Access and confirm cluster is running.'
+    return `MongoDB Atlas connection rejected/timed out — verify 0.0.0.0/0 is Active in the SAME Atlas project as your cluster.${suffix}`
   }
-  if (msg.includes('enotfound') || msg.includes('querySrv'.toLowerCase())) {
-    return 'MongoDB cluster hostname not found — copy the exact connection string from Atlas.'
+  if (msg.includes('enotfound') || msg.includes('querysrv')) {
+    return `MongoDB cluster hostname not found — copy the exact connection string from Atlas.${suffix}`
   }
   if (msg.includes('invalid scheme') || msg.includes('uri malformed') || msg.includes('unescaped')) {
-    return 'Invalid MONGODB_URI format — URL-encode special chars (@, #, :, /, ?) in the password.'
+    return `Invalid MONGODB_URI format — URL-encode special chars (@, #, :, /, ?) in the password.${suffix}`
   }
-  return 'Failed to connect to MongoDB Atlas — check Vercel Function Logs for details.'
+  return `Failed to connect to MongoDB Atlas.${suffix}`
 }
 
 /**
